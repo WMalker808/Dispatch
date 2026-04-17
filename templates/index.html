@@ -1,0 +1,2083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dispatch — Notification Hub</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --red:    #EF4444;
+      --red-lt: #FEF2F2;
+      --blue:   #3B82F6;
+      --blue-lt:#EFF6FF;
+      --purple: #8B5CF6;
+      --pur-lt: #F5F3FF;
+      --green:  #10B981;
+      --grn-lt: #ECFDF5;
+      --gray:   #6B7280;
+      --dark:   #111827;
+      --mid:    #374151;
+      --light:  #9CA3AF;
+      --border: #E5E7EB;
+      --bg:     #F9FAFB;
+      --white:  #ffffff;
+      --sidebar-w: 60px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--dark);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ── SIDEBAR ── */
+    #sidebar {
+      width: var(--sidebar-w);
+      background: var(--dark);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px 0 14px;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .logo {
+      width: 34px; height: 34px;
+      background: var(--red);
+      border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      color: white; font-weight: 800; font-size: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 8px rgba(239,68,68,0.4);
+    }
+    .nav-btn {
+      width: 42px; height: 42px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      color: var(--light);
+      font-size: 18px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.15s, color 0.15s;
+      position: relative;
+    }
+    .nav-btn:hover { background: #1F2937; }
+    .nav-btn.active { background: #374151; color: white; }
+    .nav-btn .tooltip {
+      display: none;
+      position: absolute;
+      left: 52px; top: 50%;
+      transform: translateY(-50%);
+      background: var(--dark);
+      color: white;
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 100;
+    }
+    .nav-btn:hover .tooltip { display: block; }
+    .nav-spacer { flex: 1; }
+    .avatar {
+      width: 32px; height: 32px;
+      background: #374151;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--light); font-size: 12px; font-weight: 600;
+      margin-top: 6px;
+    }
+
+    /* ── MAIN AREA ── */
+    #main { flex: 1; display: flex; overflow: hidden; }
+
+    /* ── VIEWS ── */
+    .view { display: none; flex: 1; overflow: hidden; }
+    .view.active { display: flex; }
+
+    /* ── COMPOSE VIEW ── */
+    #compose-view { flex-direction: row; }
+
+    #form-panel {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 28px;
+    }
+    #form-panel::-webkit-scrollbar { width: 5px; }
+    #form-panel::-webkit-scrollbar-track { background: transparent; }
+    #form-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .page-header { margin-bottom: 22px; }
+    .page-tag {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 700; color: var(--red);
+      text-transform: uppercase; letter-spacing: 1px;
+      margin-bottom: 4px;
+    }
+    .live-dot {
+      width: 7px; height: 7px;
+      background: var(--red); border-radius: 50%;
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.8); }
+    }
+    .page-title { font-size: 22px; font-weight: 800; color: var(--dark); }
+
+    /* Cards */
+    .card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    .card-title {
+      font-size: 10px; font-weight: 800;
+      color: var(--gray);
+      text-transform: uppercase; letter-spacing: 1px;
+      margin-bottom: 14px;
+    }
+
+    /* Form elements */
+    .field { margin-bottom: 12px; }
+    .field:last-child { margin-bottom: 0; }
+    label {
+      display: block;
+      font-size: 12px; font-weight: 600; color: var(--mid);
+      margin-bottom: 5px;
+    }
+    label .req { color: var(--red); }
+    input[type="text"], input[type="url"], input[type="date"], input[type="time"], textarea {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px; color: var(--dark);
+      font-family: inherit;
+      background: var(--white);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus, input[type="url"]:focus,
+    input[type="date"]:focus, input[type="time"]:focus,
+    textarea:focus { border-color: var(--blue); }
+    textarea { resize: vertical; min-height: 68px; }
+    .char-count {
+      text-align: right; font-size: 11px; color: var(--light); margin-top: 3px;
+    }
+    .char-count.warn { color: #F59E0B; }
+    .char-count.over { color: var(--red); }
+
+    /* Category chips */
+    .chip-group { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip {
+      padding: 6px 13px;
+      border-radius: 20px;
+      border: 1.5px solid var(--border);
+      background: var(--white);
+      font-size: 12px; font-weight: 500; color: var(--mid);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip:hover { border-color: #CBD5E1; background: var(--bg); }
+    .chip.selected {
+      border-color: var(--red);
+      background: var(--red-lt);
+      color: var(--red);
+      font-weight: 600;
+    }
+
+    /* Channel cards */
+    .channel-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .channel-card {
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 12px;
+      cursor: pointer;
+      position: relative;
+      transition: all 0.15s;
+      text-align: left;
+      background: var(--white);
+    }
+    .channel-card:hover:not(.disabled) { border-color: #93C5FD; background: #F8FAFF; }
+    .channel-card.selected {
+      border-color: var(--blue);
+      background: var(--blue-lt);
+    }
+    .channel-card.disabled { opacity: 0.55; cursor: not-allowed; }
+    .channel-icon { font-size: 22px; margin-bottom: 7px; }
+    .channel-name { font-size: 12px; font-weight: 700; color: var(--mid); margin-bottom: 2px; }
+    .channel-card.selected .channel-name { color: #1D4ED8; }
+    .channel-sub { font-size: 11px; color: var(--light); }
+    .channel-badge {
+      position: absolute; top: 8px; right: 8px;
+      font-size: 10px; font-weight: 700;
+      padding: 2px 6px; border-radius: 4px;
+    }
+    .badge-red   { background: #FEE2E2; color: var(--red); }
+    .badge-purple{ background: #EDE9FE; color: var(--purple); }
+    .badge-gray  { background: #F3F4F6; color: var(--gray); }
+    .channel-check {
+      position: absolute; top: 8px; left: 8px;
+      width: 16px; height: 16px;
+      background: var(--blue); border-radius: 4px;
+      display: none; align-items: center; justify-content: center;
+      color: white; font-size: 10px;
+    }
+    .channel-card.selected .channel-check { display: flex; }
+
+    /* Segment buttons */
+    .segment-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .segment-btn {
+      display: flex; align-items: center; gap: 7px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--white);
+      font-size: 13px; font-weight: 500; color: var(--mid);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .segment-btn:hover { border-color: #93C5FD; }
+    .segment-btn.selected {
+      border-color: var(--blue);
+      background: var(--blue-lt);
+      color: #1D4ED8;
+      font-weight: 600;
+    }
+    .global-tag {
+      font-size: 9px; font-weight: 800;
+      background: #DBEAFE; color: #1D4ED8;
+      padding: 1px 5px; border-radius: 3px;
+    }
+    .segment-hint { font-size: 11px; color: var(--light); margin-top: 8px; }
+    .segment-hint.warn { color: #F59E0B; }
+
+    /* Timing */
+    .timing-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+    .timing-btn {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--white);
+      text-align: left; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .timing-btn:hover { border-color: #93C5FD; }
+    .timing-btn.selected-immediate {
+      border-color: var(--blue); background: var(--blue-lt);
+    }
+    .timing-btn.selected-scheduled {
+      border-color: #F59E0B; background: #FFFBEB;
+    }
+    .timing-btn.selected-intelligent {
+      border-color: var(--purple); background: var(--pur-lt);
+    }
+    .timing-label { font-size: 13px; font-weight: 700; margin-bottom: 3px; color: var(--mid); }
+    .timing-btn.selected-immediate .timing-label { color: #1D4ED8; }
+    .timing-btn.selected-scheduled .timing-label { color: #92400E; }
+    .timing-btn.selected-intelligent .timing-label { color: #5B21B6; }
+    .timing-desc { font-size: 11px; color: var(--gray); }
+
+    /* Scheduled time row */
+    #scheduled-panel {
+      display: none;
+      gap: 12px;
+      padding: 12px 14px;
+      background: #FFFBEB;
+      border-radius: 8px;
+      border: 1px solid #FDE68A;
+      margin-bottom: 10px;
+    }
+    #scheduled-panel.show { display: flex; }
+    .date-row { display: flex; gap: 12px; width: 100%; }
+    .date-row > div { flex: 1; }
+
+    /* Intelligent timing callout */
+    #intelligent-panel {
+      display: none;
+      padding: 14px 16px;
+      background: var(--pur-lt);
+      border-radius: 10px;
+      border: 1px solid #DDD6FE;
+    }
+    #intelligent-panel.show { display: flex; gap: 12px; align-items: flex-start; }
+    .it-icon { font-size: 24px; flex-shrink: 0; margin-top: 2px; }
+    .it-title { font-size: 13px; font-weight: 700; color: #5B21B6; margin-bottom: 5px; }
+    .it-body { font-size: 12px; color: var(--gray); line-height: 1.6; }
+    .it-tags { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
+    .it-tag {
+      background: var(--white); border: 1px solid #DDD6FE;
+      border-radius: 6px; padding: 5px 9px;
+      font-size: 11px; color: #5B21B6; font-weight: 600;
+    }
+
+    /* Success banner */
+    #success-banner {
+      display: none;
+      background: var(--grn-lt);
+      border: 1px solid #6EE7B7;
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      align-items: center; gap: 12px;
+    }
+    #success-banner.show { display: flex; }
+    .success-title { font-size: 13px; font-weight: 700; color: #065F46; }
+    .success-sub { font-size: 11px; color: #047857; margin-top: 2px; }
+    .success-dismiss {
+      margin-left: auto; background: none; border: none;
+      color: #047857; cursor: pointer; font-size: 16px;
+    }
+
+    /* ── RIGHT PREVIEW PANEL ── */
+    #preview-panel {
+      width: 300px;
+      background: var(--white);
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      padding: 18px 16px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+
+    /* Preview toggle */
+    .preview-tabs {
+      display: flex; gap: 4px;
+      background: var(--bg); border-radius: 8px; padding: 4px;
+      margin-bottom: 14px;
+    }
+    .preview-tab {
+      flex: 1; padding: 5px 4px;
+      border: none; background: transparent;
+      border-radius: 5px; font-size: 11px; font-weight: 500;
+      color: var(--gray); cursor: pointer;
+      transition: all 0.15s;
+    }
+    .preview-tab.active {
+      background: var(--white);
+      color: var(--dark); font-weight: 700;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    /* Phone mockup */
+    .phone {
+      background: #1C1C1E;
+      border-radius: 24px;
+      padding: 16px 14px;
+      margin-bottom: 14px;
+      min-height: 180px;
+    }
+    .phone-status {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px;
+    }
+    .phone-time { color: white; font-size: 12px; font-weight: 700; }
+    .phone-icons { color: rgba(255,255,255,0.6); font-size: 10px; }
+    .notif-card {
+      background: rgba(255,255,255,0.12);
+      border-radius: 13px;
+      padding: 11px 13px;
+    }
+    .notif-header { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+    .notif-app-icon {
+      width: 22px; height: 22px;
+      background: var(--red); border-radius: 5px;
+      display: flex; align-items: center; justify-content: center;
+      color: white; font-size: 10px; font-weight: 800; flex-shrink: 0;
+    }
+    .notif-app-name { color: rgba(255,255,255,0.75); font-size: 11px; font-weight: 600; }
+    .notif-time-small { color: rgba(255,255,255,0.4); font-size: 10px; margin-left: auto; }
+    .notif-headline {
+      color: white; font-size: 13px; font-weight: 700;
+      line-height: 1.4; margin-bottom: 4px;
+    }
+    .notif-body { color: rgba(255,255,255,0.6); font-size: 11px; line-height: 1.4; }
+    .notif-placeholder {
+      color: rgba(255,255,255,0.25); font-size: 12px;
+      text-align: center; padding: 16px 0; font-style: italic;
+    }
+
+    /* Email preview */
+    .email-preview {
+      border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; margin-bottom: 14px;
+    }
+    .email-header-bar {
+      background: var(--dark); padding: 10px 14px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .email-logo {
+      width: 20px; height: 20px;
+      background: var(--red); border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      color: white; font-size: 9px; font-weight: 800;
+    }
+    .email-brand { color: white; font-size: 12px; font-weight: 700; }
+    .email-body-area { padding: 14px; background: white; }
+    .email-headline-prev { font-size: 15px; font-weight: 800; color: var(--dark); margin-bottom: 8px; line-height: 1.4; }
+    .email-body-prev { font-size: 12px; color: var(--gray); line-height: 1.6; margin-bottom: 10px; }
+    .email-cta {
+      display: inline-block; padding: 7px 14px;
+      background: var(--red); color: white;
+      font-size: 11px; font-weight: 700; border-radius: 6px;
+      text-decoration: none;
+    }
+    .email-placeholder { color: var(--light); font-size: 12px; font-style: italic; padding: 12px 0; }
+
+    /* Routing summary */
+    .panel-section-title {
+      font-size: 10px; font-weight: 800; color: var(--light);
+      text-transform: uppercase; letter-spacing: 0.8px;
+      margin-bottom: 8px;
+    }
+    .route-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; margin-bottom: 6px;
+    }
+    .route-channel { font-size: 12px; font-weight: 600; color: var(--mid); }
+    .route-detail { font-size: 10px; color: var(--light); margin-top: 1px; }
+    .route-badge {
+      font-size: 10px; font-weight: 800;
+      padding: 2px 7px; border-radius: 4px; flex-shrink: 0;
+    }
+    .route-mss    { background: #FEE2E2; color: var(--red); }
+    .route-braze  { background: #EDE9FE; color: var(--purple); }
+    .route-future { background: var(--bg);  color: var(--light); }
+    .route-empty { font-size: 11px; color: var(--light); font-style: italic; }
+
+    /* Segment summary */
+    .segment-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
+    .segment-pill {
+      font-size: 11px; background: var(--blue-lt); color: #1D4ED8;
+      padding: 3px 8px; border-radius: 10px; font-weight: 600;
+    }
+    .segment-pill-empty { font-size: 11px; color: var(--light); font-style: italic; }
+
+    /* Send button */
+    .panel-spacer { flex: 1; }
+    #send-btn {
+      width: 100%; padding: 13px;
+      border: none; border-radius: 10px;
+      font-size: 14px; font-weight: 800; cursor: pointer;
+      transition: all 0.2s;
+      font-family: inherit;
+    }
+    #send-btn.ready {
+      background: var(--red); color: white;
+      box-shadow: 0 3px 12px rgba(239,68,68,0.35);
+    }
+    #send-btn.ready:hover { background: #DC2626; transform: translateY(-1px); }
+    #send-btn.disabled {
+      background: var(--border); color: var(--light); cursor: not-allowed;
+    }
+    #send-btn.sent { background: var(--green); color: white; cursor: default; }
+    #send-hint { font-size: 11px; color: var(--light); text-align: center; margin-top: 6px; }
+
+    /* ── HISTORY VIEW ── */
+    #history-view {
+      flex-direction: column;
+      padding: 24px 28px;
+      overflow-y: auto;
+    }
+    .history-filters {
+      display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; align-items: center;
+    }
+    .filter-chip {
+      padding: 5px 12px; border-radius: 20px; border: 1.5px solid var(--border);
+      font-size: 12px; background: var(--white); color: var(--mid);
+      cursor: pointer; transition: all 0.15s;
+    }
+    .filter-chip.active { border-color: var(--blue); background: var(--blue-lt); color: #1D4ED8; font-weight: 600; }
+    .history-card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 18px;
+      margin-bottom: 10px;
+      display: flex; align-items: center; gap: 16px;
+      transition: box-shadow 0.15s;
+    }
+    .history-card:hover { box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+    .history-main { flex: 1; }
+    .history-meta {
+      display: flex; align-items: center; gap: 7px;
+      margin-bottom: 6px; flex-wrap: wrap;
+    }
+    .status-badge {
+      font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px;
+    }
+    .status-sent { background: var(--grn-lt); color: #065F46; }
+    .status-scheduled { background: #FEF3C7; color: #92400E; }
+    .meta-time { font-size: 11px; color: var(--light); }
+    .meta-cat {
+      font-size: 11px; background: var(--bg); color: var(--gray);
+      padding: 2px 7px; border-radius: 4px;
+    }
+    .history-headline { font-size: 14px; font-weight: 700; color: var(--dark); margin-bottom: 8px; }
+    .history-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+    .htag-seg {
+      font-size: 11px; background: var(--blue-lt); color: #2563EB;
+      padding: 2px 7px; border-radius: 4px;
+    }
+    .htag-ch {
+      font-size: 11px; background: var(--bg); color: var(--gray);
+      padding: 2px 7px; border-radius: 4px;
+    }
+    .history-stats { text-align: right; flex-shrink: 0; }
+    .hist-reach { font-size: 16px; font-weight: 800; color: var(--dark); }
+    .hist-reach-lbl { font-size: 10px; color: var(--light); }
+    .hist-system {
+      font-size: 10px; font-weight: 700; margin-top: 5px;
+      padding: 2px 6px; border-radius: 4px; display: inline-block;
+    }
+    .sys-mss   { background: #FEE2E2; color: var(--red); }
+    .sys-braze { background: #EDE9FE; color: var(--purple); }
+    .sys-both  { background: #E0E7FF; color: #3730A3; }
+
+    /* ── ANALYTICS VIEW ── */
+    #analytics-view {
+      flex-direction: column;
+      padding: 24px 28px;
+      overflow-y: auto;
+    }
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 22px; }
+    .stat-card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 18px;
+    }
+    .stat-label { font-size: 11px; color: var(--gray); margin-bottom: 8px; }
+    .stat-value { font-size: 26px; font-weight: 900; }
+    .stat-change { font-size: 11px; color: var(--green); margin-top: 4px; font-weight: 600; }
+    .analytics-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
+    .analytics-card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px;
+    }
+    .analytics-card-title { font-size: 13px; font-weight: 700; color: var(--mid); margin-bottom: 14px; }
+    .perf-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 0; border-bottom: 1px solid var(--bg);
+    }
+    .perf-row:last-child { border-bottom: none; }
+    .perf-name { font-size: 12px; font-weight: 600; color: var(--mid); }
+    .perf-reach { font-size: 12px; color: var(--dark); font-weight: 700; }
+    .perf-rate { font-size: 12px; color: var(--green); font-weight: 700; }
+    .perf-sys {
+      font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px;
+    }
+    .seg-bar-row { margin-bottom: 10px; }
+    .seg-bar-meta { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .seg-bar-name { font-size: 12px; color: var(--mid); font-weight: 600; }
+    .seg-bar-reach { font-size: 11px; color: var(--gray); }
+    .seg-bar-track {
+      background: var(--bg); border-radius: 4px; height: 8px; overflow: hidden;
+    }
+    .seg-bar-fill { height: 100%; border-radius: 4px; background: var(--blue); transition: width 0.4s; }
+
+    /* ── SETTINGS VIEW ── */
+    #settings-view {
+      flex-direction: column;
+      padding: 24px 28px;
+      overflow-y: auto;
+    }
+    .settings-section { margin-bottom: 28px; }
+    .settings-section-title { font-size: 15px; font-weight: 700; color: var(--dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+    .setting-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 0; border-bottom: 1px solid var(--bg);
+    }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-info .setting-name { font-size: 13px; font-weight: 600; color: var(--mid); }
+    .setting-info .setting-desc { font-size: 11px; color: var(--light); margin-top: 2px; }
+    .toggle {
+      position: relative; width: 38px; height: 20px;
+      background: var(--border); border-radius: 10px; cursor: pointer;
+      transition: background 0.2s; border: none; flex-shrink: 0;
+    }
+    .toggle.on { background: var(--green); }
+    .toggle::after {
+      content: ''; position: absolute; top: 2px; left: 2px;
+      width: 16px; height: 16px; background: white;
+      border-radius: 50%; transition: transform 0.2s;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .toggle.on::after { transform: translateX(18px); }
+    .int-badge {
+      display: inline-block; background: #EDE9FE; color: var(--purple);
+      font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 8px;
+    }
+
+    /* ── SOCIAL COMPOSE SECTION ── */
+    #social-compose { display: none; }
+    #social-compose.show { display: block; }
+
+    .social-autogen-btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 9px 18px;
+      background: linear-gradient(135deg, #041F4A 0%, #1A56DB 100%);
+      color: white; border: none; border-radius: 8px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      margin-bottom: 14px; font-family: inherit;
+      transition: opacity 0.2s; letter-spacing: 0.2px;
+    }
+    .social-autogen-btn:hover { opacity: 0.88; }
+    .social-autogen-btn.loading { opacity: 0.5; cursor: wait; }
+
+    .platform-tabs {
+      display: flex; gap: 4px;
+      background: var(--bg); border-radius: 8px; padding: 4px;
+      margin-bottom: 14px;
+    }
+    .platform-tab {
+      flex: 1; padding: 6px 8px; border: none; border-radius: 6px;
+      font-size: 12px; font-weight: 500; color: var(--gray);
+      cursor: pointer; background: transparent; transition: all 0.15s; font-family: inherit;
+    }
+    .platform-tab.active {
+      background: white; font-weight: 700;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .platform-tab.pt-x.active    { color: #000000; }
+    .platform-tab.pt-fb.active   { color: #1877F2; }
+    .platform-tab.pt-ig.active   { color: #C13584; }
+
+    .platform-panel { display: none; }
+    .platform-panel.active { display: block; }
+
+    .social-textarea {
+      width: 100%; border: 1.5px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: 13px; color: var(--dark);
+      font-family: inherit; resize: vertical; min-height: 88px;
+      outline: none; transition: border-color 0.15s; line-height: 1.5;
+    }
+    .social-textarea:focus { border-color: var(--blue); }
+    .social-char-row { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; }
+    .scc-ok   { color: var(--green); font-weight: 600; }
+    .scc-warn { color: #F59E0B; font-weight: 600; }
+    .scc-over { color: var(--red); font-weight: 700; }
+    .platform-hint { font-size: 11px; color: var(--light); font-style: italic; margin-top: 5px; }
+
+    /* ── GUARDIAN CARD (right panel) ── */
+    #prev-social { display: none; }
+    .guardian-card-wrap {
+      position: relative; border-radius: 8px; overflow: hidden;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.25); margin-bottom: 12px;
+    }
+    #social-canvas { width: 100%; height: auto; display: block; cursor: pointer; }
+    .card-actions {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .card-dl-btn {
+      background: #052962; color: white; border: none; border-radius: 7px;
+      padding: 6px 12px; font-size: 11px; font-weight: 700;
+      cursor: pointer; font-family: inherit; display: flex; align-items: center; gap: 5px;
+    }
+    .card-dl-btn:hover { background: #041540; }
+    .card-size-lbl { font-size: 10px; color: var(--light); }
+
+    /* Mini platform previews */
+    .social-prev-tabs {
+      display: flex; gap: 4px; margin-bottom: 10px;
+    }
+    .social-prev-tab {
+      flex: 1; padding: 5px 4px; border: 1.5px solid var(--border);
+      background: var(--bg); border-radius: 7px;
+      font-size: 11px; font-weight: 500; color: var(--gray);
+      cursor: pointer; transition: all 0.15s; font-family: inherit;
+    }
+    .social-prev-tab.active {
+      background: white; font-weight: 700;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .social-prev-tab.spt-x.active  { color: #000; border-color: #000; }
+    .social-prev-tab.spt-fb.active { color: #1877F2; border-color: #1877F2; }
+    .social-prev-tab.spt-ig.active { color: #C13584; border-color: #C13584; }
+
+    .minipreview { display: none; }
+    .minipreview.active { display: block; }
+
+    /* X/Twitter mini */
+    .mini-tweet {
+      background: white; border: 1px solid #CFD9DE;
+      border-radius: 12px; padding: 12px 14px;
+    }
+    .tweet-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .tweet-avatar {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+      background: #052962; display: flex; align-items: center; justify-content: center;
+      color: white; font-size: 11px; font-weight: 800;
+    }
+    .tweet-name  { font-size: 12px; font-weight: 800; color: #0F1419; }
+    .tweet-hndl  { font-size: 11px; color: var(--gray); }
+    .tweet-body  { font-size: 12px; color: #0F1419; line-height: 1.5; margin-bottom: 8px; word-break: break-word; }
+    .tweet-link-card {
+      border: 1px solid #CFD9DE; border-radius: 10px;
+      padding: 8px 10px; background: #F7F9F9;
+      font-size: 11px; color: var(--gray); margin-bottom: 8px;
+    }
+    .tweet-actions { display: flex; gap: 16px; font-size: 11px; color: var(--gray); }
+
+    /* Facebook mini */
+    .mini-fb {
+      background: white; border: 1px solid #CED0D4;
+      border-radius: 8px; padding: 12px; font-size: 12px;
+    }
+    .fb-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .fb-avatar {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+      background: #052962; color: white;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800;
+    }
+    .fb-name { font-weight: 800; color: #050505; font-size: 12px; }
+    .fb-time { font-size: 10px; color: var(--gray); }
+    .fb-body { color: #050505; line-height: 1.55; margin-bottom: 8px; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+    .fb-link { background: #F0F2F5; border-radius: 4px; padding: 8px; font-size: 11px; color: var(--gray); margin-bottom: 8px; }
+    .fb-rxns { display: flex; gap: 12px; font-size: 11px; color: var(--gray); padding-top: 6px; border-top: 1px solid #E4E6EB; }
+
+    /* Instagram mini */
+    .mini-ig { background: white; border: 1px solid #DBDBDB; border-radius: 4px; }
+    .ig-hdr { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+    .ig-ring {
+      width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888);
+      padding: 2px; display: flex; align-items: center; justify-content: center;
+    }
+    .ig-inner {
+      width: 22px; height: 22px; border-radius: 50%; background: white;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 9px; font-weight: 900; color: #052962;
+    }
+    .ig-uname { font-weight: 800; font-size: 12px; color: #262626; }
+    .ig-img {
+      background: linear-gradient(160deg, #052962 60%, #1A3F7A);
+      aspect-ratio: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 6px;
+      padding: 14px;
+    }
+    .ig-img-g { font-size: 32px; font-weight: 900; color: white; font-family: Georgia, serif; }
+    .ig-img-hl { color: rgba(255,255,255,0.85); font-size: 11px; text-align: center; line-height: 1.4; font-weight: 600; }
+    .ig-cap { padding: 8px 10px; color: #262626; line-height: 1.5; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+    .ig-cap strong { font-weight: 800; }
+    .ig-tags { color: #00376B; }
+    .ig-ftr { padding: 0 10px 8px; font-size: 10px; color: var(--gray); }
+
+    /* Responsive adjustments */
+    @media (max-width: 900px) {
+      .stats-grid { grid-template-columns: 1fr 1fr; }
+      .analytics-row { grid-template-columns: 1fr; }
+      .channel-grid { grid-template-columns: 1fr 1fr; }
+      #preview-panel { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════ SIDEBAR ══════════════════════ -->
+<div id="sidebar">
+  <div class="logo">D</div>
+
+  <button class="nav-btn active" onclick="switchView('compose')" id="nav-compose" title="Compose">
+    ✏️<span class="tooltip">Compose</span>
+  </button>
+  <button class="nav-btn" onclick="switchView('history')" id="nav-history" title="History">
+    📋<span class="tooltip">History</span>
+  </button>
+  <button class="nav-btn" onclick="switchView('analytics')" id="nav-analytics" title="Analytics">
+    📊<span class="tooltip">Analytics</span>
+  </button>
+  <button class="nav-btn" onclick="switchView('settings')" id="nav-settings" title="Settings">
+    ⚙️<span class="tooltip">Settings</span>
+  </button>
+
+  <div class="nav-spacer"></div>
+  <div class="avatar">M</div>
+</div>
+
+<!-- ══════════════════════ MAIN ══════════════════════ -->
+<div id="main">
+
+  <!-- ════════════ COMPOSE VIEW ════════════ -->
+  <div class="view active" id="compose-view">
+
+    <!-- Form Panel -->
+    <div id="form-panel">
+      <div class="page-header">
+        <div class="page-tag"><span class="live-dot"></span>Dispatch</div>
+        <div class="page-title">New Alert</div>
+      </div>
+
+      <!-- Success Banner -->
+      <div id="success-banner">
+        <span style="font-size:20px">✅</span>
+        <div>
+          <div class="success-title" id="success-title">Alert dispatched successfully</div>
+          <div class="success-sub" id="success-sub">Routed to MSS and Braze</div>
+        </div>
+        <button class="success-dismiss" onclick="dismissSuccess()">×</button>
+      </div>
+
+      <!-- Content -->
+      <div class="card">
+        <div class="card-title">Content</div>
+        <div class="field">
+          <label for="headline">Headline <span class="req">*</span></label>
+          <input type="text" id="headline" placeholder="Breaking: Enter your headline here…" maxlength="100"
+            oninput="updateCharCount('headline','hlen',100); updatePreview()">
+          <div class="char-count" id="hlen">0 / 100</div>
+        </div>
+        <div class="field">
+          <label for="body">Summary / Body</label>
+          <textarea id="body" placeholder="Optional — extended content for newsletters and email campaigns…"
+            maxlength="280" oninput="updateCharCount('body','blen',280); updatePreview()"></textarea>
+          <div class="char-count" id="blen">0 / 280</div>
+        </div>
+        <div class="field">
+          <label for="url">Article URL</label>
+          <input type="url" id="url" placeholder="https://…" oninput="updatePreview()">
+        </div>
+      </div>
+
+      <!-- Category -->
+      <div class="card">
+        <div class="card-title">Category</div>
+        <div class="chip-group" id="cat-group"></div>
+      </div>
+
+      <!-- Channels -->
+      <div class="card">
+        <div class="card-title">Channels</div>
+        <div class="channel-grid">
+
+          <div class="channel-card selected" id="ch-push" onclick="toggleChannel('push')">
+            <div class="channel-check">✓</div>
+            <div class="channel-icon">📱</div>
+            <div class="channel-name">Push Notification</div>
+            <div class="channel-sub">iOS & Android</div>
+            <span class="channel-badge badge-red">MSS</span>
+          </div>
+
+          <div class="channel-card" id="ch-newsletter" onclick="toggleChannel('newsletter')">
+            <div class="channel-check">✓</div>
+            <div class="channel-icon">📧</div>
+            <div class="channel-name">Newsletter</div>
+            <div class="channel-sub">Email via Braze</div>
+            <span class="channel-badge badge-purple">Braze</span>
+          </div>
+
+          <div class="channel-card" id="ch-social" onclick="toggleChannel('social')">
+            <div class="channel-check">✓</div>
+            <div class="channel-icon">📣</div>
+            <div class="channel-name">Social Media</div>
+            <div class="channel-sub">X · Facebook · Instagram</div>
+            <span class="channel-badge badge-gray" style="background:#EDE9FE;color:#7C3AED">New</span>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Social Compose (shown when social channel selected) -->
+      <div class="card" id="social-compose">
+        <div class="card-title" style="display:flex;align-items:center;gap:8px;">
+          Social Media
+          <span style="font-size:10px;background:#EDE9FE;color:#7C3AED;padding:2px 7px;border-radius:4px;font-weight:800;">AUTO-DESIGNED</span>
+        </div>
+
+        <button class="social-autogen-btn" id="autogen-btn" onclick="generateSocialContent()">
+          <span id="autogen-icon">✨</span>
+          <span id="autogen-label">Auto-generate copy from headline</span>
+        </button>
+
+        <div class="platform-tabs">
+          <button class="platform-tab pt-x active"  onclick="switchSocialPlatformCompose('x', this)">𝕏 Twitter</button>
+          <button class="platform-tab pt-fb"        onclick="switchSocialPlatformCompose('fb', this)">f Facebook</button>
+          <button class="platform-tab pt-ig"        onclick="switchSocialPlatformCompose('ig', this)">📷 Instagram</button>
+        </div>
+
+        <div class="platform-panel active" id="pp-x">
+          <textarea class="social-textarea" id="social-twitter" placeholder="Click 'Auto-generate' to populate…"
+            oninput="updateSocialChar('social-twitter','tc-x',280)"></textarea>
+          <div class="social-char-row">
+            <span class="platform-hint">Max 280 characters · Link counted as 23 chars by Twitter</span>
+            <span id="tc-x" class="scc-ok">0 / 280</span>
+          </div>
+        </div>
+
+        <div class="platform-panel" id="pp-fb">
+          <textarea class="social-textarea" id="social-facebook" placeholder="Click 'Auto-generate' to populate…" style="min-height:100px;"
+            oninput="updateSocialChar('social-facebook','tc-fb',null)"></textarea>
+          <div class="social-char-row">
+            <span class="platform-hint">No hard limit · Shorter posts typically perform better</span>
+            <span id="tc-fb" class="scc-ok">0 chars</span>
+          </div>
+        </div>
+
+        <div class="platform-panel" id="pp-ig">
+          <textarea class="social-textarea" id="social-instagram" placeholder="Click 'Auto-generate' to populate…" style="min-height:110px;"
+            oninput="updateSocialChar('social-instagram','tc-ig',2200)"></textarea>
+          <div class="social-char-row">
+            <span class="platform-hint">Max 2,200 chars · hashtags shown in preview →</span>
+            <span id="tc-ig" class="scc-ok">0 / 2200</span>
+          </div>
+        </div>
+
+        <div style="margin-top:10px;font-size:11px;color:var(--gray);background:var(--bg);border-radius:6px;padding:8px 10px;line-height:1.6;">
+          🎨 <strong>Guardian social card</strong> auto-generates from your headline — see preview →
+          The card is produced at 1200×630px (Open Graph standard) and ready to attach to posts.
+        </div>
+      </div>
+
+      <!-- Audience -->
+      <div class="card">
+        <div class="card-title">Audience Segments</div>
+        <div class="segment-group" id="seg-group"></div>
+        <div class="segment-hint" id="seg-hint">Select at least one segment</div>
+      </div>
+
+      <!-- Delivery -->
+      <div class="card">
+        <div class="card-title">Delivery & Timing</div>
+        <div class="timing-grid">
+          <button class="timing-btn selected-immediate" id="timing-immediate" onclick="selectTiming('immediate')">
+            <div class="timing-label">⚡ Immediate</div>
+            <div class="timing-desc">Send right now via MSS</div>
+          </button>
+          <button class="timing-btn" id="timing-scheduled" onclick="selectTiming('scheduled')">
+            <div class="timing-label">🕐 Scheduled</div>
+            <div class="timing-desc">Pick a date and time</div>
+          </button>
+          <button class="timing-btn" id="timing-intelligent" onclick="selectTiming('intelligent')">
+            <div class="timing-label">🧠 Intelligent Timing</div>
+            <div class="timing-desc">Braze sends per-user</div>
+          </button>
+        </div>
+
+        <!-- Scheduled panel -->
+        <div id="scheduled-panel">
+          <div class="date-row">
+            <div>
+              <label>Date</label>
+              <input type="date" id="sched-date">
+            </div>
+            <div>
+              <label>Time (local)</label>
+              <input type="time" id="sched-time">
+            </div>
+          </div>
+        </div>
+
+        <!-- Intelligent timing panel -->
+        <div id="intelligent-panel">
+          <div class="it-icon">🧠</div>
+          <div>
+            <div class="it-title">Braze Intelligent Timing</div>
+            <div class="it-body">
+              Braze analyses each user's historical engagement patterns — open times, click-through rates,
+              session activity — to determine their individual optimal delivery window.
+              Rather than a single send time, each subscriber receives this alert when
+              <strong>they</strong> are most likely to engage with it.<br><br>
+              This alert will be routed via <strong>Braze</strong> rather than MSS.
+            </div>
+            <div class="it-tags">
+              <span class="it-tag">📅 Delivered within 24 hrs</span>
+              <span class="it-tag">📈 ~+23% open rate uplift</span>
+              <span class="it-tag">👤 Per-user send time</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div><!-- /form-panel -->
+
+    <!-- Right Preview Panel -->
+    <div id="preview-panel">
+
+      <!-- Preview tabs -->
+      <div class="preview-tabs" style="flex-wrap:wrap;">
+        <button class="preview-tab active" onclick="switchPreview('ios', this)">🍎 iOS</button>
+        <button class="preview-tab" onclick="switchPreview('android', this)">🤖 Android</button>
+        <button class="preview-tab" onclick="switchPreview('email', this)">📧 Email</button>
+        <button class="preview-tab" id="social-prev-tab" onclick="switchPreview('social', this)" style="background:#EDE9FE;color:#7C3AED;font-weight:700;">🌐 Card</button>
+      </div>
+
+      <!-- Push preview -->
+      <div id="prev-ios" class="phone">
+        <div class="phone-status">
+          <span class="phone-time">9:41</span>
+          <span class="phone-icons">▲ ◾ ▮</span>
+        </div>
+        <div class="notif-card">
+          <div class="notif-header">
+            <div class="notif-app-icon">D</div>
+            <div class="notif-app-name">Your Organisation</div>
+            <div class="notif-time-small">now</div>
+          </div>
+          <div class="notif-headline" id="prev-headline-ios">Your headline will appear here</div>
+          <div class="notif-body" id="prev-body-ios"></div>
+        </div>
+      </div>
+
+      <div id="prev-android" class="phone" style="display:none;">
+        <div class="phone-status">
+          <span class="phone-time">09:41</span>
+          <span class="phone-icons">▲ ◾ ▮</span>
+        </div>
+        <div class="notif-card" style="border-radius:4px;">
+          <div class="notif-header">
+            <div class="notif-app-icon" style="border-radius:50%">D</div>
+            <div>
+              <div class="notif-app-name">Your Organisation · now</div>
+              <div class="notif-headline" id="prev-headline-android" style="margin:4px 0 0; font-size:12px;">Your headline</div>
+            </div>
+          </div>
+          <div class="notif-body" id="prev-body-android"></div>
+        </div>
+      </div>
+
+      <!-- Email preview -->
+      <div id="prev-email" style="display:none;">
+        <div class="email-preview">
+          <div class="email-header-bar">
+            <div class="email-logo">D</div>
+            <div class="email-brand">Your Organisation</div>
+          </div>
+          <div class="email-body-area">
+            <div class="email-headline-prev" id="prev-headline-email">Your headline</div>
+            <div class="email-body-prev" id="prev-body-email">Your summary will appear here as the email body text, giving readers context before they click through to the full article.</div>
+            <a class="email-cta" href="#">Read more →</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Guardian Social Card Preview -->
+      <div id="prev-social">
+        <div class="guardian-card-wrap">
+          <canvas id="social-canvas" width="1200" height="630"></canvas>
+        </div>
+        <div class="card-actions">
+          <span class="card-size-lbl">1200 × 630px · OG standard</span>
+          <button class="card-dl-btn" onclick="downloadCard()">⬇ Download card</button>
+        </div>
+
+        <!-- Platform mini-previews -->
+        <div style="margin-bottom:8px;">
+          <div class="panel-section-title">Platform previews</div>
+          <div class="social-prev-tabs">
+            <button class="social-prev-tab spt-x active" onclick="switchSocialPrev('x', this)">𝕏 Twitter</button>
+            <button class="social-prev-tab spt-fb"       onclick="switchSocialPrev('fb', this)">f Facebook</button>
+            <button class="social-prev-tab spt-ig"       onclick="switchSocialPrev('ig', this)">📷 Instagram</button>
+          </div>
+
+          <!-- X preview -->
+          <div class="minipreview active" id="mp-x">
+            <div class="mini-tweet">
+              <div class="tweet-hdr">
+                <div class="tweet-avatar">G</div>
+                <div>
+                  <div class="tweet-name">The Guardian</div>
+                  <div class="tweet-hndl">@guardian · just now</div>
+                </div>
+              </div>
+              <div class="tweet-body" id="mp-x-body">Compose an alert and auto-generate to preview.</div>
+              <div class="tweet-link-card" id="mp-x-link" style="display:none;">
+                theguardian.com
+              </div>
+              <div class="tweet-actions">💬 0&nbsp;&nbsp; 🔁 0&nbsp;&nbsp; ❤️ 0&nbsp;&nbsp; 👁 0</div>
+            </div>
+          </div>
+
+          <!-- Facebook preview -->
+          <div class="minipreview" id="mp-fb">
+            <div class="mini-fb">
+              <div class="fb-hdr">
+                <div class="fb-avatar">G</div>
+                <div>
+                  <div class="fb-name">The Guardian</div>
+                  <div class="fb-time">Just now · 🌐</div>
+                </div>
+              </div>
+              <div class="fb-body" id="mp-fb-body">Compose an alert and auto-generate to preview.</div>
+              <div class="fb-link" id="mp-fb-link" style="display:none;">theguardian.com</div>
+              <div class="fb-rxns">👍 Like&nbsp;&nbsp; 💬 Comment&nbsp;&nbsp; ↗ Share</div>
+            </div>
+          </div>
+
+          <!-- Instagram preview -->
+          <div class="minipreview" id="mp-ig">
+            <div class="mini-ig">
+              <div class="ig-hdr">
+                <div class="ig-ring"><div class="ig-inner">G</div></div>
+                <div class="ig-uname">theguardian</div>
+              </div>
+              <div class="ig-img">
+                <div class="ig-img-g">G</div>
+                <div class="ig-img-hl" id="mp-ig-img-hl">Your headline</div>
+              </div>
+              <div class="ig-cap" id="mp-ig-body">Compose an alert and auto-generate to preview.</div>
+              <div class="ig-ftr">❤️ 0 likes · <strong>View all comments</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Routing -->
+      <div style="margin-bottom:14px;">
+        <div class="panel-section-title">Routing</div>
+        <div id="routing-rows">
+          <div class="route-empty">Select a channel above</div>
+        </div>
+      </div>
+
+      <!-- Audience -->
+      <div style="margin-bottom:14px;">
+        <div class="panel-section-title">Sending to</div>
+        <div id="seg-pills-preview" class="segment-pills">
+          <span class="segment-pill-empty">No segments selected</span>
+        </div>
+      </div>
+
+      <div class="panel-spacer"></div>
+
+      <!-- Send button -->
+      <button id="send-btn" class="disabled" onclick="sendAlert()">⚡ Send Now</button>
+      <div id="send-hint">Add a headline, channel & segment to send</div>
+    </div>
+
+  </div><!-- /compose-view -->
+
+
+  <!-- ════════════ HISTORY VIEW ════════════ -->
+  <div class="view" id="history-view">
+    <div class="page-header">
+      <div class="page-tag">Recent</div>
+      <div class="page-title">Alert History</div>
+    </div>
+
+    <div class="history-filters">
+      <span style="font-size:12px;color:var(--gray);font-weight:600;margin-right:4px">Filter:</span>
+      <button class="filter-chip active" onclick="filterHistory('all', this)">All</button>
+      <button class="filter-chip" onclick="filterHistory('push', this)">📱 Push</button>
+      <button class="filter-chip" onclick="filterHistory('newsletter', this)">📧 Newsletter</button>
+      <button class="filter-chip" onclick="filterHistory('sent', this)">✓ Sent</button>
+      <button class="filter-chip" onclick="filterHistory('scheduled', this)">⏱ Scheduled</button>
+    </div>
+
+    <div id="history-list">Loading…</div>
+  </div>
+
+
+  <!-- ════════════ ANALYTICS VIEW ════════════ -->
+  <div class="view" id="analytics-view">
+    <div class="page-header">
+      <div class="page-tag">Today's Performance</div>
+      <div class="page-title">Analytics</div>
+    </div>
+
+    <!-- Stat cards -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Alerts sent today</div>
+        <div class="stat-value" style="color:var(--red)">12</div>
+        <div class="stat-change">↑ +3 vs yesterday</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total reach today</div>
+        <div class="stat-value" style="color:var(--blue)">8.4M</div>
+        <div class="stat-change">↑ +12% vs yesterday</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Avg open rate (push)</div>
+        <div class="stat-value" style="color:var(--green)">34%</div>
+        <div class="stat-change">↑ +2pp vs last week</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Intelligent timing uplift</div>
+        <div class="stat-value" style="color:var(--purple)">+23%</div>
+        <div class="stat-change">vs standard send time</div>
+      </div>
+    </div>
+
+    <div class="analytics-row">
+      <!-- Channel performance -->
+      <div class="analytics-card">
+        <div class="analytics-card-title">Channel Performance</div>
+        <div class="perf-row">
+          <div class="perf-name">Push (MSS — Immediate)</div>
+          <div class="perf-reach">6.2M</div>
+          <div class="perf-rate">31%</div>
+          <span class="perf-sys sys-mss">MSS</span>
+        </div>
+        <div class="perf-row">
+          <div class="perf-name">Push (Braze — Intelligent)</div>
+          <div class="perf-reach">1.4M</div>
+          <div class="perf-rate" style="font-weight:800">54%</div>
+          <span class="perf-sys sys-braze">Braze</span>
+        </div>
+        <div class="perf-row">
+          <div class="perf-name">Newsletter (Braze)</div>
+          <div class="perf-reach">890K</div>
+          <div class="perf-rate">28%</div>
+          <span class="perf-sys sys-braze">Braze</span>
+        </div>
+      </div>
+
+      <!-- Segment reach -->
+      <div class="analytics-card">
+        <div class="analytics-card-title">Reach by Segment</div>
+        <div class="seg-bar-row">
+          <div class="seg-bar-meta"><span class="seg-bar-name">🌍 Global</span><span class="seg-bar-reach">3.1M</span></div>
+          <div class="seg-bar-track"><div class="seg-bar-fill" style="width:100%"></div></div>
+        </div>
+        <div class="seg-bar-row">
+          <div class="seg-bar-meta"><span class="seg-bar-name">🇬🇧 UK</span><span class="seg-bar-reach">2.8M</span></div>
+          <div class="seg-bar-track"><div class="seg-bar-fill" style="width:90%"></div></div>
+        </div>
+        <div class="seg-bar-row">
+          <div class="seg-bar-meta"><span class="seg-bar-name">🇺🇸 US</span><span class="seg-bar-reach">1.9M</span></div>
+          <div class="seg-bar-track"><div class="seg-bar-fill" style="width:61%"></div></div>
+        </div>
+        <div class="seg-bar-row">
+          <div class="seg-bar-meta"><span class="seg-bar-name">🇪🇺 Europe</span><span class="seg-bar-reach">980K</span></div>
+          <div class="seg-bar-track"><div class="seg-bar-fill" style="width:32%"></div></div>
+        </div>
+        <div class="seg-bar-row">
+          <div class="seg-bar-meta"><span class="seg-bar-name">🇦🇺 Australia</span><span class="seg-bar-reach">340K</span></div>
+          <div class="seg-bar-track"><div class="seg-bar-fill" style="width:11%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Intelligent timing callout -->
+    <div style="background:var(--pur-lt);border:1px solid #DDD6FE;border-radius:12px;padding:18px 20px;margin-top:16px;display:flex;gap:14px;align-items:flex-start;">
+      <span style="font-size:28px">🧠</span>
+      <div>
+        <div style="font-size:14px;font-weight:800;color:#5B21B6;margin-bottom:6px">Intelligent Timing is outperforming standard sends by 23%</div>
+        <div style="font-size:12px;color:var(--gray);line-height:1.7;max-width:600px">
+          Alerts sent with Braze Intelligent Timing this week achieved an average <strong>54% open rate</strong> compared to
+          <strong>31%</strong> for immediate sends via MSS. Consider enabling Intelligent Timing for non-breaking categories
+          (Sport, Business, Entertainment) where delivery urgency is lower and personalised timing can improve engagement.
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ════════════ SETTINGS VIEW ════════════ -->
+  <div class="view" id="settings-view">
+    <div class="page-header">
+      <div class="page-tag">Configuration</div>
+      <div class="page-title">Settings</div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Integrations</div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">MSS — Breaking News System</div>
+          <div class="setting-desc">High-throughput push delivery for iOS & Android · Last ping: 2s ago</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Braze — Email & Push Campaigns</div>
+          <div class="setting-desc">Newsletter delivery, Intelligent Timing, segmentation · Connected</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Social Media Integration</div>
+          <div class="setting-desc">X / Twitter, Facebook, Instagram — planned for Q3</div>
+        </div>
+        <button class="toggle"></button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Routing Rules</div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Immediate push → MSS by default</div>
+          <div class="setting-desc">Immediate push alerts are routed to the MSS breaking news system unless Intelligent Timing is selected</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Intelligent Timing push → Braze <span class="int-badge">Braze</span></div>
+          <div class="setting-desc">Push alerts with Intelligent Timing enabled are routed via Braze for per-user send optimisation</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Newsletters always → Braze <span class="int-badge">Braze</span></div>
+          <div class="setting-desc">Email newsletters are always handled by Braze regardless of timing settings</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Segments</div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Active segments: UK, US, Australia, Europe, Global</div>
+          <div class="setting-desc">Contact your platform team to add or modify segments</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Intelligent Timing <span class="int-badge">Braze</span></div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Show Intelligent Timing option in Compose</div>
+          <div class="setting-desc">Exposes the Intelligent Timing delivery option to all journalists</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Default category eligibility for Intelligent Timing</div>
+          <div class="setting-desc">Sport, Business, Entertainment, Newsletter — not Breaking News (urgency required)</div>
+        </div>
+        <button class="toggle on"></button>
+      </div>
+    </div>
+
+  </div>
+
+</div><!-- /main -->
+
+
+<script>
+  // ── DATA ──────────────────────────────────────────────
+
+  const CATEGORIES = [
+    'Breaking News','Politics','Business','Sport','Technology',
+    'Entertainment','Science','Health','Weather','Markets'
+  ];
+
+  const SEGMENTS = [
+    { id: 'uk',     label: 'United Kingdom', flag: '🇬🇧' },
+    { id: 'us',     label: 'United States',  flag: '🇺🇸' },
+    { id: 'au',     label: 'Australia',      flag: '🇦🇺' },
+    { id: 'eu',     label: 'Europe',         flag: '🇪🇺' },
+    { id: 'global', label: 'Global',         flag: '🌍', isGlobal: true },
+  ];
+
+  const state = {
+    category: 'Breaking News',
+    channels: { push: true, newsletter: false, social: false },
+    segments: {},
+    timing: 'immediate',
+    sentCount: 0,
+  };
+
+  // ── INIT ──────────────────────────────────────────────
+
+  function init() {
+    // Build category chips
+    const cg = document.getElementById('cat-group');
+    CATEGORIES.forEach(cat => {
+      const btn = document.createElement('button');
+      btn.className = 'chip' + (cat === state.category ? ' selected' : '');
+      btn.textContent = cat;
+      btn.onclick = () => selectCategory(cat);
+      cg.appendChild(btn);
+    });
+
+    // Build segment buttons
+    const sg = document.getElementById('seg-group');
+    SEGMENTS.forEach(seg => {
+      const btn = document.createElement('button');
+      btn.className = 'segment-btn';
+      btn.id = 'seg-' + seg.id;
+      btn.innerHTML = `<span>${seg.flag}</span><span>${seg.label}</span>${seg.isGlobal ? '<span class="global-tag">ALL</span>' : ''}`;
+      btn.onclick = () => toggleSegment(seg.id);
+      sg.appendChild(btn);
+    });
+
+    updateRouting();
+    updateSendButton();
+    loadHistory();
+
+    // Toggle animations for settings
+    document.querySelectorAll('.toggle').forEach(t => {
+      t.addEventListener('click', () => t.classList.toggle('on'));
+    });
+  }
+
+  // ── VIEW SWITCHING ─────────────────────────────────────
+
+  function switchView(view) {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(view + '-view').classList.add('active');
+    document.getElementById('nav-' + view).classList.add('active');
+  }
+
+  // ── CATEGORY ──────────────────────────────────────────
+
+  function selectCategory(cat) {
+    state.category = cat;
+    document.querySelectorAll('#cat-group .chip').forEach(c => {
+      c.classList.toggle('selected', c.textContent === cat);
+    });
+  }
+
+  // ── CHANNELS ──────────────────────────────────────────
+
+  function toggleChannel(ch) {
+    state.channels[ch] = !state.channels[ch];
+    const card = document.getElementById('ch-' + ch);
+    card.classList.toggle('selected', state.channels[ch]);
+    updateRouting();
+    updateSendButton();
+  }
+
+  // ── SEGMENTS ──────────────────────────────────────────
+
+  function toggleSegment(id) {
+    state.segments[id] = !state.segments[id];
+    document.getElementById('seg-' + id).classList.toggle('selected', state.segments[id]);
+    updateSegmentHint();
+    updateSegmentPreview();
+    updateSendButton();
+  }
+
+  function updateSegmentHint() {
+    const count = Object.values(state.segments).filter(Boolean).length;
+    const hint = document.getElementById('seg-hint');
+    if (count === 0) {
+      hint.textContent = '⚠️ Select at least one segment';
+      hint.className = 'segment-hint warn';
+    } else {
+      const names = SEGMENTS.filter(s => state.segments[s.id]).map(s => s.flag + ' ' + s.label).join(', ');
+      hint.textContent = `${count} segment${count > 1 ? 's' : ''} selected: ${names}`;
+      hint.className = 'segment-hint';
+    }
+  }
+
+  function updateSegmentPreview() {
+    const container = document.getElementById('seg-pills-preview');
+    const selected = SEGMENTS.filter(s => state.segments[s.id]);
+    if (selected.length === 0) {
+      container.innerHTML = '<span class="segment-pill-empty">No segments selected</span>';
+    } else {
+      container.innerHTML = selected.map(s =>
+        `<span class="segment-pill">${s.flag} ${s.label}</span>`
+      ).join('');
+    }
+  }
+
+  // ── TIMING ────────────────────────────────────────────
+
+  function selectTiming(t) {
+    state.timing = t;
+    ['immediate','scheduled','intelligent'].forEach(id => {
+      const btn = document.getElementById('timing-' + id);
+      btn.className = 'timing-btn' + (id === t ? ' selected-' + id : '');
+    });
+    document.getElementById('scheduled-panel').classList.toggle('show', t === 'scheduled');
+    document.getElementById('intelligent-panel').classList.toggle('show', t === 'intelligent');
+    updateRouting();
+    updateSendButton();
+  }
+
+  // ── ROUTING ───────────────────────────────────────────
+
+  function updateRouting() {
+    const container = document.getElementById('routing-rows');
+    const routes = getRoutes();
+    if (routes.length === 0) {
+      container.innerHTML = '<div class="route-empty">Select at least one channel</div>';
+      return;
+    }
+    container.innerHTML = routes.map(r => `
+      <div class="route-row">
+        <div>
+          <div class="route-channel">${r.channel}</div>
+          <div class="route-detail">${r.detail}</div>
+        </div>
+        <span class="route-badge ${r.badgeClass}">${r.via}</span>
+      </div>
+    `).join('');
+  }
+
+  function getRoutes() {
+    const routes = [];
+    if (state.channels.push) {
+      if (state.timing === 'intelligent') {
+        routes.push({ channel: 'Push (iOS & Android)', via: 'Braze', detail: 'Intelligent Timing — per-user send window', badgeClass: 'route-braze' });
+      } else {
+        routes.push({ channel: 'Push (iOS & Android)', via: 'MSS', detail: 'Breaking News System — direct high-throughput', badgeClass: 'route-mss' });
+      }
+    }
+    if (state.channels.newsletter) {
+      routes.push({ channel: 'Newsletter (Email)', via: 'Braze', detail: 'Email campaign', badgeClass: 'route-braze' });
+    }
+    return routes;
+  }
+
+  // ── PREVIEW ───────────────────────────────────────────
+
+  function switchPreview(type, btn) {
+    document.querySelectorAll('.preview-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('prev-ios').style.display = type === 'ios' ? '' : 'none';
+    document.getElementById('prev-android').style.display = type === 'android' ? '' : 'none';
+    document.getElementById('prev-email').style.display = type === 'email' ? '' : 'none';
+  }
+
+  function updatePreview() {
+    const hl = document.getElementById('headline').value || 'Your headline will appear here';
+    const body = document.getElementById('body').value;
+
+    document.getElementById('prev-headline-ios').textContent = hl;
+    document.getElementById('prev-headline-android').textContent = hl;
+    document.getElementById('prev-headline-email').textContent = hl;
+
+    const bodyShort = body.length > 90 ? body.substring(0, 90) + '…' : body;
+    document.getElementById('prev-body-ios').textContent = bodyShort;
+    document.getElementById('prev-body-android').textContent = bodyShort;
+    document.getElementById('prev-body-email').textContent = body || 'Your summary will appear here as the email body text.';
+
+    updateSendButton();
+  }
+
+  // ── CHAR COUNT ────────────────────────────────────────
+
+  function updateCharCount(inputId, countId, max) {
+    const val = document.getElementById(inputId).value.length;
+    const el = document.getElementById(countId);
+    el.textContent = `${val} / ${max}`;
+    el.className = 'char-count' + (val > max * 0.9 ? (val >= max ? ' over' : ' warn') : '');
+  }
+
+  // ── SEND BUTTON ───────────────────────────────────────
+
+  function updateSendButton() {
+    const btn = document.getElementById('send-btn');
+    const hint = document.getElementById('send-hint');
+    const hl = document.getElementById('headline').value.trim();
+    const hasChannel = state.channels.push || state.channels.newsletter;
+    const hasSegment = Object.values(state.segments).some(Boolean);
+    const ready = hl.length > 0 && hasChannel && hasSegment;
+
+    btn.className = ready ? 'ready' : 'disabled';
+    btn.disabled = !ready;
+
+    if (ready) {
+      if (state.timing === 'scheduled')    btn.textContent = '📅 Schedule Alert';
+      else if (state.timing === 'intelligent') btn.textContent = '🧠 Send via Braze';
+      else                                 btn.textContent = '⚡ Send Now';
+      hint.textContent = '';
+    } else {
+      btn.textContent = '⚡ Send Now';
+      if (!hl)          hint.textContent = 'Add a headline to continue';
+      else if (!hasChannel) hint.textContent = 'Select at least one channel';
+      else              hint.textContent = 'Select at least one segment';
+    }
+  }
+
+  // ── SEND ──────────────────────────────────────────────
+
+  function sendAlert() {
+    const btn = document.getElementById('send-btn');
+    if (btn.classList.contains('disabled') || btn.classList.contains('sent')) return;
+
+    const hl = document.getElementById('headline').value.trim();
+    const body = document.getElementById('body').value.trim();
+    const url = document.getElementById('url').value.trim();
+    const channels = Object.keys(state.channels).filter(k => state.channels[k]);
+    const segments = SEGMENTS.filter(s => state.segments[s.id]).map(s => s.label);
+
+    fetch('/api/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ headline: hl, body, url, channels, segments, timing: state.timing, category: state.category })
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        btn.className = 'sent';
+        btn.textContent = '✓ Dispatched';
+
+        const routes = getRoutes().map(r => r.via);
+        const via = [...new Set(routes)].join(' + ');
+
+        document.getElementById('success-title').textContent = `Alert dispatched — ${data.alert_id}`;
+        document.getElementById('success-sub').textContent =
+          `Routed via ${via} · Estimated reach: ${data.estimated_reach} · Sent at ${data.dispatched_at}`;
+        document.getElementById('success-banner').classList.add('show');
+        document.getElementById('success-banner').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+        // Reset after 3s
+        setTimeout(() => {
+          btn.className = 'disabled';
+          btn.textContent = '⚡ Send Now';
+          document.getElementById('headline').value = '';
+          document.getElementById('body').value = '';
+          document.getElementById('url').value = '';
+          updateCharCount('headline','hlen',100);
+          updateCharCount('body','blen',280);
+          updatePreview();
+        }, 3000);
+      }
+    });
+  }
+
+  function dismissSuccess() {
+    document.getElementById('success-banner').classList.remove('show');
+  }
+
+  // ── HISTORY ───────────────────────────────────────────
+
+  let allHistory = [];
+
+  function loadHistory() {
+    fetch('/api/history')
+      .then(r => r.json())
+      .then(data => { allHistory = data; renderHistory(data); });
+  }
+
+  function filterHistory(filter, btn) {
+    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    btn.classList.add('active');
+    let filtered = allHistory;
+    if (filter === 'push')       filtered = allHistory.filter(h => h.channels.includes('push'));
+    if (filter === 'newsletter') filtered = allHistory.filter(h => h.channels.includes('newsletter'));
+    if (filter === 'sent')       filtered = allHistory.filter(h => h.status === 'sent');
+    if (filter === 'scheduled')  filtered = allHistory.filter(h => h.status === 'scheduled');
+    renderHistory(filtered);
+  }
+
+  function renderHistory(items) {
+    const container = document.getElementById('history-list');
+    if (!items.length) { container.innerHTML = '<div style="color:var(--light);font-size:13px;padding:20px 0">No alerts match this filter.</div>'; return; }
+
+    const sysClass = sys => {
+      if (sys.includes('+'))        return 'sys-both';
+      if (sys.toLowerCase().includes('braze')) return 'sys-braze';
+      return 'sys-mss';
+    };
+
+    const chIcon = ch => ch === 'push' ? '📱 Push' : '📧 Newsletter';
+
+    container.innerHTML = items.map(h => `
+      <div class="history-card">
+        <div class="history-main">
+          <div class="history-meta">
+            <span class="status-badge status-${h.status}">${h.status === 'sent' ? '✓ SENT' : '⏱ SCHEDULED'}</span>
+            <span class="meta-time">${h.date} · ${h.time}</span>
+            <span class="meta-cat">${h.category}</span>
+          </div>
+          <div class="history-headline">${h.headline}</div>
+          <div class="history-tags">
+            ${h.segments.map(s => `<span class="htag-seg">${s}</span>`).join('')}
+            ${h.channels.map(c => `<span class="htag-ch">${chIcon(c)}</span>`).join('')}
+          </div>
+        </div>
+        <div class="history-stats">
+          <div class="hist-reach">${h.reach}</div>
+          <div class="hist-reach-lbl">reach</div>
+          <div class="hist-reach-lbl" style="margin-top:2px">${h.open_rate} open</div>
+          <span class="hist-system ${sysClass(h.system)}">${h.system}</span>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // ── SOCIAL ────────────────────────────────────────────
+
+  const CATEGORY_COLORS = {
+    'Breaking News': '#C70000',
+    'Politics':      '#7D0068',
+    'Business':      '#005689',
+    'Markets':       '#005689',
+    'Sport':         '#E05E00',
+    'Technology':    '#4BC6DF',
+    'Entertainment': '#6E9E00',
+    'Science':       '#4BC6DF',
+    'Health':        '#00785A',
+    'Weather':       '#90DCFF',
+    'Newsletter':    '#FFE500',
+  };
+
+  // Show/hide social compose section when channel toggled
+  const _origToggleChannel = toggleChannel;
+  // We'll wrap toggleChannel at call-site logic instead — handled below by updating state.channels
+
+  function updateSocialVisibility() {
+    document.getElementById('social-compose')
+      .classList.toggle('show', !!state.channels.social);
+    // Auto-switch preview to social card when social enabled
+    if (state.channels.social) {
+      const tab = document.getElementById('social-prev-tab');
+      if (tab && !document.querySelector('.preview-tab.active')?.textContent.includes('Card')) {
+        // Redraw the card in background whenever social is active
+        drawGuardianCard();
+      }
+    }
+  }
+
+  // Patch toggleChannel to also update social visibility
+  const _baseToggle = toggleChannel;
+  toggleChannel = function(ch) {
+    state.channels[ch] = !state.channels[ch];
+    const card = document.getElementById('ch-' + ch);
+    if (card) card.classList.toggle('selected', state.channels[ch]);
+    updateRouting();
+    updateSendButton();
+    updateSocialVisibility();
+  };
+
+  // ── SOCIAL PLATFORM COMPOSE TABS ──────────────────────
+
+  function switchSocialPlatformCompose(platform, btn) {
+    document.querySelectorAll('.platform-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.platform-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('pp-' + platform).classList.add('active');
+  }
+
+  function updateSocialChar(textareaId, counterId, max) {
+    const len = document.getElementById(textareaId).value.length;
+    const el = document.getElementById(counterId);
+    if (max) {
+      el.textContent = `${len} / ${max}`;
+      el.className = len > max ? 'scc-over' : len > max * 0.9 ? 'scc-warn' : 'scc-ok';
+    } else {
+      el.textContent = `${len} chars`;
+      el.className = 'scc-ok';
+    }
+  }
+
+  // ── AUTO-GENERATE SOCIAL COPY ─────────────────────────
+
+  function generateSocialContent() {
+    const headline = document.getElementById('headline').value.trim();
+    if (!headline) {
+      alert('Please add a headline first.');
+      return;
+    }
+    const btn = document.getElementById('autogen-btn');
+    const lbl = document.getElementById('autogen-label');
+    btn.classList.add('loading');
+    lbl.textContent = 'Generating…';
+
+    fetch('/api/generate-social', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        headline,
+        body: document.getElementById('body').value,
+        category: state.category,
+        url: document.getElementById('url').value,
+      })
+    })
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById('social-twitter').value   = data.twitter;
+      document.getElementById('social-facebook').value  = data.facebook;
+      document.getElementById('social-instagram').value = data.instagram;
+      updateSocialChar('social-twitter',   'tc-x',  280);
+      updateSocialChar('social-facebook',  'tc-fb',  null);
+      updateSocialChar('social-instagram', 'tc-ig',  2200);
+      updateMiniPreviews(data);
+      drawGuardianCard();
+      btn.classList.remove('loading');
+      lbl.textContent = '✓ Generated — edit above as needed';
+      setTimeout(() => { lbl.textContent = 'Auto-generate copy from headline'; }, 4000);
+    })
+    .catch(() => {
+      btn.classList.remove('loading');
+      lbl.textContent = 'Auto-generate copy from headline';
+    });
+  }
+
+  function updateMiniPreviews(data) {
+    const headline = document.getElementById('headline').value;
+    const url = document.getElementById('url').value || 'theguardian.com';
+
+    // X
+    document.getElementById('mp-x-body').textContent = data.twitter;
+    const linkCard = document.getElementById('mp-x-link');
+    if (url) { linkCard.style.display = ''; linkCard.textContent = url; }
+
+    // Facebook
+    document.getElementById('mp-fb-body').textContent = data.facebook;
+    const fbLink = document.getElementById('mp-fb-link');
+    if (url) { fbLink.style.display = ''; fbLink.textContent = url; }
+
+    // Instagram
+    document.getElementById('mp-ig-body').innerHTML =
+      '<strong>theguardian</strong> ' +
+      data.instagram.replace(/(#\w+)/g, '<span class="ig-tags">$1</span>');
+    document.getElementById('mp-ig-img-hl').textContent =
+      headline.length > 60 ? headline.substring(0, 57) + '…' : headline;
+  }
+
+  // ── SOCIAL PLATFORM MINI-PREVIEW TABS ─────────────────
+
+  function switchSocialPrev(platform, btn) {
+    document.querySelectorAll('.social-prev-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.minipreview').forEach(p => p.classList.remove('active'));
+    document.getElementById('mp-' + platform).classList.add('active');
+  }
+
+  // ── GUARDIAN CARD CANVAS ──────────────────────────────
+
+  function getCatColor() {
+    return CATEGORY_COLORS[state.category] || '#C70000';
+  }
+
+  function wrapText(ctx, text, maxWidth) {
+    const words = text.split(' ');
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function drawGuardianCard() {
+    const canvas = document.getElementById('social-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = 1200, H = 630;
+    canvas.width = W; canvas.height = H;
+
+    const headline = document.getElementById('headline').value || 'Your headline will appear here';
+    const catColor = getCatColor();
+    const isBreaking = state.category === 'Breaking News';
+    const NAVY = '#052962';
+    const PAD  = 56;          // left/right padding — matches Guardian column gutter
+    const RAIL = 4;           // left section rail width
+    const TOP_BAR = isBreaking ? 10 : 7;
+
+    // ── 1. BACKGROUND ──────────────────────────────────
+    if (isBreaking) {
+      // Breaking: near-black with very subtle warm tint
+      ctx.fillStyle = '#0D0D0D';
+      ctx.fillRect(0, 0, W, H);
+      // Faint vignette
+      const vig = ctx.createRadialGradient(W/2, H/2, H*0.3, W/2, H/2, H*0.9);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.35)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      // Standard: white
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+
+      // Guardian 5-column grid (barely visible — functional, not decorative)
+      ctx.strokeStyle = 'rgba(0,0,0,0.042)';
+      ctx.lineWidth = 1;
+      for (let col = 1; col < 5; col++) {
+        const gx = col * (W / 5);
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+    }
+
+    // ── 2. TOP SECTION COLOUR BAR ──────────────────────
+    ctx.fillStyle = catColor;
+    ctx.fillRect(0, 0, W, TOP_BAR);
+
+    // ── 3. LEFT SECTION RAIL (non-breaking only) ───────
+    if (!isBreaking) {
+      ctx.fillStyle = catColor;
+      ctx.fillRect(0, TOP_BAR, RAIL, H - TOP_BAR);
+    }
+
+    // ── 4. "the Guardian" WORDMARK ─────────────────────
+    // The authentic Guardian hierarchy: "the" light + small, "Guardian" bold + large
+    const wmColour = isBreaking ? '#FFFFFF' : NAVY;
+    const wmX = PAD + (isBreaking ? 0 : RAIL + 8);
+
+    ctx.fillStyle = wmColour;
+    // "the" — light, airy, tracking-wide
+    ctx.font = '300 19px Georgia, "Times New Roman", serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText('the', wmX, 68);
+    ctx.letterSpacing = '0px';
+
+    // "Guardian" — bold serif, dominant
+    ctx.font = 'bold 54px Georgia, "Times New Roman", serif';
+    ctx.fillText('Guardian', wmX, 122);
+
+    // ── 5. THIN RULE BELOW WORDMARK ────────────────────
+    const ruleY = 136;
+    ctx.fillStyle = isBreaking ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.13)';
+    ctx.fillRect(wmX, ruleY, W - wmX - PAD, 1);
+
+    // ── 6. SECTION / BREAKING LABEL ────────────────────
+    if (isBreaking) {
+      // Red pill with live dot
+      const brkText = '● BREAKING';
+      ctx.font = 'bold 15px Arial, Helvetica, sans-serif';
+      const bw = ctx.measureText(brkText).width + 26;
+      ctx.fillStyle = '#C70000';
+      roundRect(ctx, wmX, ruleY + 10, bw, 28, 3);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 13px Arial, Helvetica, sans-serif';
+      ctx.fillText(brkText, wmX + 13, ruleY + 28);
+    } else {
+      // Section name — coloured bold text, no pill
+      ctx.fillStyle = catColor;
+      ctx.font = 'bold 15px Arial, Helvetica, sans-serif';
+      ctx.fillText(state.category.toUpperCase(), wmX, ruleY + 24);
+    }
+
+    // ── 7. SECOND RULE (above headline) ────────────────
+    const rule2Y = isBreaking ? ruleY + 52 : ruleY + 40;
+    ctx.fillStyle = isBreaking ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
+    ctx.fillRect(wmX, rule2Y, W - wmX - PAD, 1);
+
+    // ── 8. HEADLINE ────────────────────────────────────
+    // Top-aligned, left-aligned — Guardian never centres headlines
+    const hlTop = rule2Y + 18;
+    const hlBottom = H - 72;
+    const availH = hlBottom - hlTop;
+    const hlLen = headline.length;
+
+    // Font size adapts to length — favour large, legible type
+    const fs = hlLen > 140 ? 34 : hlLen > 100 ? 40 : hlLen > 66 ? 48 : hlLen > 44 ? 56 : 64;
+    const lh = fs * 1.24;
+
+    ctx.fillStyle = isBreaking ? '#F8F8F8' : '#121212';
+    ctx.font = `bold ${fs}px Georgia, "Times New Roman", serif`;
+
+    const maxHlW = W - wmX - PAD - 10;
+    const hlLines = wrapText(ctx, headline, maxHlW).slice(0, 5);
+
+    hlLines.forEach((line, i) => {
+      ctx.fillText(line, wmX, hlTop + fs + i * lh);
+    });
+
+    // ── 9. FOOTER ──────────────────────────────────────
+    const footerY = H - 62;
+
+    if (isBreaking) {
+      // Breaking: dark footer with red top edge
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(0, footerY, W, 62);
+      ctx.fillStyle = '#C70000';
+      ctx.fillRect(0, footerY, W, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    } else {
+      // Standard: very subtle off-white footer
+      ctx.fillStyle = 'rgba(0,0,0,0.035)';
+      ctx.fillRect(0, footerY, W, 62);
+      // Navy rule at top of footer
+      ctx.fillStyle = NAVY;
+      ctx.fillRect(0, footerY, W, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    }
+
+    ctx.font = '18px Arial, Helvetica, sans-serif';
+    ctx.fillText('theguardian.com', PAD + RAIL + 8, H - 20);
+
+    // ── 10. 'G' DISC — top-right, balances wordmark ────
+    const gx = W - 60, gy = 82, gr = 32;
+    ctx.fillStyle = catColor;
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Thin white ring inside disc
+    ctx.strokeStyle = isBreaking ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr - 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 'G' — slightly italic Georgia for elegance
+    ctx.fillStyle = (catColor === '#FFE500' || catColor === '#90DCFF') ? NAVY : '#FFFFFF';
+    ctx.font = 'bold italic 30px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('G', gx, gy + 1);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  function downloadCard() {
+    const canvas = document.getElementById('social-canvas');
+    const headline = document.getElementById('headline').value || 'guardian-card';
+    const slug = headline.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+    const link = document.createElement('a');
+    link.download = `guardian-${slug}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  }
+
+  // ── PATCH updatePreview TO ALSO REDRAW CANVAS ─────────
+  const _baseUpdatePreview = updatePreview;
+  updatePreview = function() {
+    _baseUpdatePreview();
+    drawGuardianCard();
+  };
+
+  // ── PATCH selectCategory TO REDRAW CANVAS ─────────────
+  const _baseSelectCategory = selectCategory;
+  selectCategory = function(cat) {
+    _baseSelectCategory(cat);
+    drawGuardianCard();
+  };
+
+  // ── PATCH switchPreview TO HANDLE SOCIAL ──────────────
+  const _baseSwitchPreview = switchPreview;
+  switchPreview = function(type, btn) {
+    document.querySelectorAll('.preview-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('prev-ios').style.display     = type === 'ios'     ? '' : 'none';
+    document.getElementById('prev-android').style.display = type === 'android' ? '' : 'none';
+    document.getElementById('prev-email').style.display   = type === 'email'   ? '' : 'none';
+    document.getElementById('prev-social').style.display  = type === 'social'  ? '' : 'none';
+    if (type === 'social') drawGuardianCard();
+  };
+
+  // ── BOOT ──────────────────────────────────────────────
+  init();
+  drawGuardianCard(); // initial render (blank state)
+</script>
+</body>
+</html>
